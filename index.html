@@ -77,11 +77,22 @@
     </main>
 
     <footer id="hud-bottom">
-      <span><kbd>WASD</kbd> Move</span>
-      <span><kbd>Space</kbd> Survey Pulse</span>
-      <span><kbd>E</kbd> / <kbd>Left Click</kbd> Mark Safe Route</span>
-      <span><kbd>Q</kbd> / <kbd>Right Click</kbd> Flag Hazard</span>
-      <span><kbd>R</kbd> Reset</span>
+      <div class="tool-group" role="group" aria-label="Mapping Controls">
+        <span class="tool-label">Map Tool:</span>
+        <button id="tool-safe" class="tool-btn active" data-tool="safe" title="Mark floor tile as Safe (1)">
+          <span class="safe-icon">◆</span> Safe <kbd>1</kbd>
+        </button>
+        <button id="tool-hazard" class="tool-btn" data-tool="hazard" title="Flag floor tile as Hazard (2)">
+          <span class="hazard-icon">▲</span> Hazard <kbd>2</kbd>
+        </button>
+        <button id="tool-erase" class="tool-btn" data-tool="erase" title="Erase tile mark (3)">
+          ✕ Erase <kbd>3</kbd>
+        </button>
+        <button id="apply-btn" class="tool-btn apply-btn" title="Mark selected tile (E)">
+          Mark Tile <kbd>E</kbd>
+        </button>
+      </div>
+      <div class="selection-readout" id="selected-readout">Tile: —</div>
       <span id="status-toast" class="toast"></span>
     </footer>
   </div>

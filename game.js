@@ -85,6 +85,9 @@
   const winHazardsEl = document.getElementById('win-hazards');
   const winTimeEl = document.getElementById('win-time');
   const muteBtn = document.getElementById('mute-btn');
+  const selectedReadoutEl = document.getElementById('selected-readout');
+  const toolButtons = document.querySelectorAll('.tool-btn[data-tool]');
+  const applyBtn = document.getElementById('apply-btn');
 
   // Audio helper (Web Audio API)
   let audioCtx = null;
@@ -151,6 +154,71 @@
 
   const keys = new Set();
   const hoverCell = { c: -1, r: -1 };
+  const selectedCell = { c: -1, r: -1 };
+  let activeTool = 'safe'; // 'safe' | 'hazard' | 'erase'
+
+  function setActiveTool(tool) {
+    activeTool = tool;
+    toolButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tool === tool);
+    });
+    const labels = { safe: 'Safe Route', hazard: 'Hazard Flag', erase: 'Erase Mark' };
+    showToast(`Tool: ${labels[tool]}`);
+  }
+
+  function tileLabel(t) {
+    if (t === T.PATH) return 'Stone Path';
+    if (t === T.START) return 'Entry Arch';
+    if (t === T.EXIT) return 'Exit Gate';
+    if (t === T.MOSS) return 'Mossy Floor';
+    if (t === T.HAZARD) return 'Floor Tile';
+    return 'Ruins Floor';
+  }
+
+  function updateSelectedReadout() {
+    if (!inBounds(selectedCell.c, selectedCell.r) || isSolid(selectedCell.c, selectedCell.r)) {
+      selectedReadoutEl.textContent = 'Tile: —';
+      return;
+    }
+    const k = keyOf(selectedCell.c, selectedCell.r);
+    const t = tileAt(selectedCell.c, selectedCell.r);
+    let mark = 'Unmarked';
+    if (safeMarks.has(k)) mark = 'Safe ◆';
+    else if (hazardMarks.has(k)) mark = 'Hazard ▲';
+    else if (t === T.HAZARD && revealed.has(k)) mark = 'Trap !';
+    selectedReadoutEl.textContent = `Tile (${selectedCell.c},${selectedCell.r}) · ${tileLabel(t)} · ${mark}`;
+  }
+
+  function selectCell(c, r) {
+    if (!inBounds(c, r) || isSolid(c, r)) return false;
+    selectedCell.c = c;
+    selectedCell.r = r;
+    updateSelectedReadout();
+    return true;
+  }
+
+  function eraseMark(c, r) {
+    if (!gameStarted || levelWon || !inBounds(c, r)) return;
+    const k = keyOf(c, r);
+    if (safeMarks.delete(k) || hazardMarks.delete(k)) {
+      playTone(280, 0.08, 'sine', 0.05, 190);
+      showToast('Tile mark cleared.');
+      checkRouteConnection();
+      updateHUD();
+    }
+  }
+
+  function applyActiveTool(c, r) {
+    if (!inBounds(c, r) || isSolid(c, r)) {
+      showToast('Select a floor tile to mark.');
+      return;
+    }
+    selectCell(c, r);
+    if (activeTool === 'safe') toggleSafeMark(c, r);
+    else if (activeTool === 'hazard') toggleHazardMark(c, r);
+    else eraseMark(c, r);
+    updateSelectedReadout();
+  }
 
   // Ambient dust motes
   const motes = Array.from({ length: 34 }, () => ({
@@ -216,7 +284,10 @@
 
     levelTitleEl.textContent = `${levelIndex + 1}. ${lvl.name}`;
     levelStartTime = performance.now();
+    selectedCell.c = startCell.c;
+    selectedCell.r = startCell.r;
     updateHUD();
+    updateSelectedReadout();
     showToast('Press Space to scan nearby hazards, then mark a safe route.');
   }
 
@@ -777,9 +848,28 @@
 
     // Hover highlight
     if (gameStarted && !levelWon && inBounds(hoverCell.c, hoverCell.r) && !isSolid(hoverCell.c, hoverCell.r)) {
-      ctx.strokeStyle = 'rgba(230, 190, 108, 0.75)';
+      ctx.strokeStyle = 'rgba(230, 190, 108, 0.55)';
       ctx.lineWidth = 2;
       ctx.strokeRect(hoverCell.c * TILE + 3, hoverCell.r * TILE + 3, TILE - 6, TILE - 6);
+    }
+
+    // Selected floor tile reticle
+    if (gameStarted && !levelWon && inBounds(selectedCell.c, selectedCell.r) && !isSolid(selectedCell.c, selectedCell.r)) {
+      const sx = selectedCell.c * TILE + 2;
+      const sy = selectedCell.r * TILE + 2;
+      const sw = TILE - 4;
+      const corner = 11;
+      ctx.save();
+      ctx.strokeStyle = activeTool === 'hazard' ? '#e26d5a' : activeTool === 'erase' ? '#d8cfc0' : '#7bc49d';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      // 4 crisp corner brackets
+      ctx.moveTo(sx, sy + corner); ctx.lineTo(sx, sy); ctx.lineTo(sx + corner, sy);
+      ctx.moveTo(sx + sw - corner, sy); ctx.lineTo(sx + sw, sy); ctx.lineTo(sx + sw, sy + corner);
+      ctx.moveTo(sx + sw, sy + sw - corner); ctx.lineTo(sx + sw, sy + sw); ctx.lineTo(sx + sw - corner, sy + sw);
+      ctx.moveTo(sx + corner, sy + sw); ctx.lineTo(sx, sy + sw); ctx.lineTo(sx, sy + sw - corner);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Revealed hazards, safe marks, start/exit
@@ -928,15 +1018,25 @@
     ensureAudio();
 
     if (k === ' ') triggerPulse();
-    if (k === 'e') {
-      const pc = Math.floor(player.x / TILE);
-      const pr = Math.floor(player.y / TILE);
-      toggleSafeMark(pc, pr);
+    if (k === '1') setActiveTool('safe');
+    if (k === '2') setActiveTool('hazard');
+    if (k === '3') setActiveTool('erase');
+    if (k === 'f') {
+      const tc = Math.floor((player.x + Math.cos(player.facing) * TILE * 0.85) / TILE);
+      const tr = Math.floor((player.y + Math.sin(player.facing) * TILE * 0.85) / TILE);
+      if (selectCell(tc, tr)) showToast(`Selected floor tile (${tc}, ${tr}).`);
+    }
+    if (k === 'e' || k === 'enter') {
+      const tc = inBounds(selectedCell.c, selectedCell.r) ? selectedCell.c : Math.floor(player.x / TILE);
+      const tr = inBounds(selectedCell.c, selectedCell.r) ? selectedCell.r : Math.floor(player.y / TILE);
+      applyActiveTool(tc, tr);
     }
     if (k === 'q') {
       const tc = inBounds(hoverCell.c, hoverCell.r) ? hoverCell.c : Math.floor(player.x / TILE);
       const tr = inBounds(hoverCell.c, hoverCell.r) ? hoverCell.r : Math.floor(player.y / TILE);
+      selectCell(tc, tr);
       toggleHazardMark(tc, tr);
+      updateSelectedReadout();
     }
     if (k === 'r') loadLevel(levelIndex);
   });
@@ -959,14 +1059,30 @@
   canvas.addEventListener('click', (e) => {
     ensureAudio();
     const { c, r } = screenToCell(e);
-    toggleSafeMark(c, r);
+    applyActiveTool(c, r);
   });
 
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     ensureAudio();
     const { c, r } = screenToCell(e);
+    selectCell(c, r);
     toggleHazardMark(c, r);
+    updateSelectedReadout();
+  });
+
+  toolButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ensureAudio();
+      setActiveTool(btn.dataset.tool);
+    });
+  });
+
+  applyBtn.addEventListener('click', () => {
+    ensureAudio();
+    const tc = inBounds(selectedCell.c, selectedCell.r) ? selectedCell.c : Math.floor(player.x / TILE);
+    const tr = inBounds(selectedCell.c, selectedCell.r) ? selectedCell.r : Math.floor(player.y / TILE);
+    applyActiveTool(tc, tr);
   });
 
   document.getElementById('start-btn').addEventListener('click', () => {
