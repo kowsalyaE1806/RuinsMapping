@@ -1228,8 +1228,7 @@
   function render(time) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Steady camera transform (continuous screen shake removed for visual clarity)
-    ctx.save();
+    // Stationary camera — no shake, zoom, or offset
 
     // Floor layer
     for (let r = 0; r < ROWS; r++) {
@@ -1484,7 +1483,7 @@
       ctx.fillRect(pb.x - 1, pb.y - 14, 2, 12);
     }
 
-    ctx.restore(); // end screen shake transform
+    // End falling debris layer
 
     // Subtle vignette
     const vig = ctx.createRadialGradient(
