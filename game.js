@@ -1,0 +1,998 @@
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+
+  // Logical grid dimensions
+  const COLS = 16;
+  const ROWS = 10;
+  const TILE = 60; // 16 * 60 = 960, 10 * 60 = 600
+
+  // Tile types
+  const T = {
+    WALL: '#',
+    PILLAR: 'P',
+    FLOOR: '.',
+    PATH: '=',
+    HAZARD: 'X',
+    START: 'S',
+    EXIT: 'E',
+    MOSS: 'M',
+  };
+
+  // Three handcrafted ancient ruin layouts
+  const LEVELS = [
+    {
+      name: 'Sunlit Courtyard',
+      grid: [
+        '################',
+        '#S..=.P..X..=..#',
+        '#.P.=...=..P=.M#',
+        '#...=...=X..=..#',
+        '#.X.P.=.===.=P.#',
+        '#..=..=.X...=..#',
+        '#M.=.P..=...=.E#',
+        '#..=...X.P..=..#',
+        '#..=..M.....=..#',
+        '################',
+      ],
+    },
+    {
+      name: 'Hall of Broken Pillars',
+      grid: [
+        '################',
+        '#S..P...X...P.E#',
+        '#.=.=..P.=..=..#',
+        '#.=X=.===.X.=P.#',
+        '#.P.=..X..P.=..#',
+        '#...=P.=..=.=..#',
+        '#.M.=.===.=.X..#',
+        '#.X.=..P..=..P.#',
+        '#...=.....=...M#',
+        '################',
+      ],
+    },
+    {
+      name: 'Sanctum of Echoes',
+      grid: [
+        '################',
+        '#S.=..P.X..P...#',
+        '#..=.X..=..=..M#',
+        '#.P=.===.X.=P..#',
+        '#..=..P..=.=.X.#',
+        '#.X=.M...=.=...#',
+        '#..=.===P=.=P..#',
+        '#.P=..X..=.=..E#',
+        '#..=.....=...M.#',
+        '################',
+      ],
+    },
+  ];
+
+  // DOM refs
+  const levelTitleEl = document.getElementById('level-title');
+  const routeStatusEl = document.getElementById('route-status');
+  const routeLabelEl = document.getElementById('route-label');
+  const safeCountEl = document.getElementById('safe-count');
+  const hazardCountEl = document.getElementById('hazard-count');
+  const toastEl = document.getElementById('status-toast');
+  const startOverlay = document.getElementById('start-overlay');
+  const winOverlay = document.getElementById('win-overlay');
+  const winTitleEl = document.getElementById('win-title');
+  const winSummaryEl = document.getElementById('win-summary');
+  const winSafeEl = document.getElementById('win-safe');
+  const winHazardsEl = document.getElementById('win-hazards');
+  const winTimeEl = document.getElementById('win-time');
+  const muteBtn = document.getElementById('mute-btn');
+
+  // Audio helper (Web Audio API)
+  let audioCtx = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (!audioCtx && typeof AudioContext !== 'undefined') {
+      audioCtx = new AudioContext();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freq, duration = 0.12, type = 'sine', gainVal = 0.08, slideTo = null) {
+    if (muted || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  // Deterministic pseudo-random per tile for procedural stone cracks/moss
+  function tileHash(c, r, seed = 1) {
+    const x = Math.sin(c * 127.1 + r * 311.7 + seed * 74.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+
+  // Game state
+  let levelIndex = 0;
+  let grid = [];
+  let startCell = { c: 1, r: 1 };
+  let exitCell = { c: 14, r: 6 };
+  let safeMarks = new Set();     // "c,r"
+  let hazardMarks = new Set();   // "c,r"
+  let revealed = new Set();      // "c,r"
+  let connectedPath = [];        // array of {c,r} when linked
+  let routeLinked = false;
+  let gameStarted = false;
+  let levelWon = false;
+  let levelStartTime = 0;
+  let toastTimer = 0;
+  let pulses = [];               // expanding scan rings
+  let particles = [];            // dust motes & chalk sparks
+  let hitFlash = 0;
+
+  const player = {
+    x: 90,
+    y: 90,
+    radius: 15,
+    speed: 195,
+    facing: 0,
+    stepPhase: 0,
+    moving: false,
+  };
+
+  const keys = new Set();
+  const hoverCell = { c: -1, r: -1 };
+
+  // Ambient dust motes
+  const motes = Array.from({ length: 34 }, () => ({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    vx: 6 + Math.random() * 10,
+    vy: -4 + Math.random() * 8,
+    size: 1.2 + Math.random() * 2,
+    alpha: 0.18 + Math.random() * 0.35,
+  }));
+
+  function keyOf(c, r) {
+    return `${c},${r}`;
+  }
+
+  function inBounds(c, r) {
+    return c >= 0 && c < COLS && r >= 0 && r < ROWS;
+  }
+
+  function tileAt(c, r) {
+    if (!inBounds(c, r)) return T.WALL;
+    return grid[r][c];
+  }
+
+  function isSolid(c, r) {
+    const t = tileAt(c, r);
+    return t === T.WALL || t === T.PILLAR;
+  }
+
+  function showToast(msg, duration = 2.4) {
+    toastEl.textContent = msg;
+    toastTimer = duration;
+  }
+
+  function loadLevel(idx) {
+    levelIndex = idx % LEVELS.length;
+    const lvl = LEVELS[levelIndex];
+    grid = lvl.grid.map((row) => row.split(''));
+    safeMarks.clear();
+    hazardMarks.clear();
+    revealed.clear();
+    connectedPath = [];
+    routeLinked = false;
+    levelWon = false;
+    pulses = [];
+    particles = [];
+    hitFlash = 0;
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (grid[r][c] === T.START) startCell = { c, r };
+        if (grid[r][c] === T.EXIT) exitCell = { c, r };
+      }
+    }
+
+    player.x = startCell.c * TILE + TILE / 2;
+    player.y = startCell.r * TILE + TILE / 2;
+    player.facing = 0;
+
+    // Reveal immediately around Start & Exit Gate so the goal is clear
+    revealAround(startCell.c, startCell.r, 2);
+    revealAround(exitCell.c, exitCell.r, 1);
+
+    levelTitleEl.textContent = `${levelIndex + 1}. ${lvl.name}`;
+    levelStartTime = performance.now();
+    updateHUD();
+    showToast('Press Space to scan nearby hazards, then mark a safe route.');
+  }
+
+  function revealAround(cc, rr, radius) {
+    for (let r = rr - radius; r <= rr + radius; r++) {
+      for (let c = cc - radius; c <= cc + radius; c++) {
+        if (inBounds(c, r)) {
+          if (Math.hypot(c - cc, r - rr) <= radius + 0.35) {
+            revealed.add(keyOf(c, r));
+          }
+        }
+      }
+    }
+  }
+
+  function triggerPulse() {
+    if (!gameStarted || levelWon) return;
+    const pc = Math.floor(player.x / TILE);
+    const pr = Math.floor(player.y / TILE);
+    pulses.push({ x: player.x, y: player.y, r: 10, maxR: TILE * 3.4, alpha: 0.9 });
+    revealAround(pc, pr, 3);
+    playTone(520, 0.28, 'sine', 0.08, 260);
+    showToast('Survey pulse revealed nearby stones.');
+  }
+
+  function spawnBurst(x, y, color, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 28 + Math.random() * 68;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        size: 2 + Math.random() * 2.5,
+        color,
+      });
+    }
+  }
+
+  function toggleSafeMark(c, r) {
+    if (!gameStarted || levelWon || !inBounds(c, r)) return;
+    if (isSolid(c, r)) {
+      showToast('Cannot mark a wall or pillar.');
+      return;
+    }
+    const t = tileAt(c, r);
+    const k = keyOf(c, r);
+
+    // Reveal the tile when interacting
+    revealed.add(k);
+
+    if (t === T.HAZARD) {
+      hazardMarks.add(k);
+      safeMarks.delete(k);
+      hitFlash = 0.25;
+      playTone(150, 0.22, 'sawtooth', 0.07, 95);
+      spawnBurst(c * TILE + TILE / 2, r * TILE + TILE / 2, '#e26d5a', 12);
+      showToast('Trap detected! Auto-flagged as hazard.');
+      updateHUD();
+      return;
+    }
+
+    if (safeMarks.has(k)) {
+      safeMarks.delete(k);
+      playTone(300, 0.08, 'triangle', 0.05, 240);
+    } else {
+      safeMarks.add(k);
+      hazardMarks.delete(k);
+      playTone(587, 0.14, 'triangle', 0.07, 740);
+      spawnBurst(c * TILE + TILE / 2, r * TILE + TILE / 2, '#7bc49d', 10);
+    }
+
+    checkRouteConnection();
+    updateHUD();
+  }
+
+  function toggleHazardMark(c, r) {
+    if (!gameStarted || levelWon || !inBounds(c, r)) return;
+    if (isSolid(c, r)) return;
+    const k = keyOf(c, r);
+    revealed.add(k);
+
+    if (hazardMarks.has(k)) {
+      hazardMarks.delete(k);
+      playTone(260, 0.08, 'sine', 0.04);
+    } else {
+      hazardMarks.add(k);
+      safeMarks.delete(k);
+      playTone(220, 0.16, 'square', 0.045, 160);
+      spawnBurst(c * TILE + TILE / 2, r * TILE + TILE / 2, '#e26d5a', 8);
+    }
+    checkRouteConnection();
+    updateHUD();
+  }
+
+  // BFS from Start to Exit across Start, Exit, and player-marked Safe tiles
+  function checkRouteConnection() {
+    const startKey = keyOf(startCell.c, startCell.r);
+    const exitKey = keyOf(exitCell.c, exitCell.r);
+    const queue = [{ c: startCell.c, r: startCell.r }];
+    const parent = new Map();
+    parent.set(startKey, null);
+
+    const dirs = [
+      [1, 0], [-1, 0], [0, 1], [0, -1],
+    ];
+
+    let found = false;
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      const ck = keyOf(cur.c, cur.r);
+      if (ck === exitKey) {
+        found = true;
+        break;
+      }
+      for (const [dc, dr] of dirs) {
+        const nc = cur.c + dc;
+        const nr = cur.r + dr;
+        if (!inBounds(nc, nr) || isSolid(nc, nr)) continue;
+        const nk = keyOf(nc, nr);
+        if (parent.has(nk)) continue;
+        if (nk === exitKey || nk === startKey || safeMarks.has(nk)) {
+          parent.set(nk, cur);
+          queue.push({ c: nc, r: nr });
+        }
+      }
+    }
+
+    const wasLinked = routeLinked;
+    routeLinked = found;
+    connectedPath = [];
+    if (found) {
+      let node = { c: exitCell.c, r: exitCell.r };
+      while (node) {
+        connectedPath.push(node);
+        node = parent.get(keyOf(node.c, node.r));
+      }
+      connectedPath.reverse();
+      if (!wasLinked) {
+        playTone(440, 0.14, 'triangle', 0.08);
+        setTimeout(() => playTone(554, 0.14, 'triangle', 0.08), 90);
+        setTimeout(() => playTone(659, 0.28, 'triangle', 0.09), 180);
+        showToast('Safe route connected! Walk to the Exit Gate.');
+      }
+    }
+  }
+
+  function updateHUD() {
+    safeCountEl.textContent = String(safeMarks.size);
+    hazardCountEl.textContent = String(hazardMarks.size);
+    const dot = routeStatusEl.querySelector('.dot');
+    if (routeLinked) {
+      dot.classList.add('linked');
+      routeLabelEl.textContent = 'Route: Linked ✓';
+    } else {
+      dot.classList.remove('linked');
+      routeLabelEl.textContent = 'Route: Unlinked';
+    }
+  }
+
+  function movePlayer(dt) {
+    let dx = 0;
+    let dy = 0;
+    if (keys.has('w') || keys.has('arrowup')) dy -= 1;
+    if (keys.has('s') || keys.has('arrowdown')) dy += 1;
+    if (keys.has('a') || keys.has('arrowleft')) dx -= 1;
+    if (keys.has('d') || keys.has('arrowright')) dx += 1;
+
+    player.moving = dx !== 0 || dy !== 0;
+    if (!player.moving) return;
+
+    const len = Math.hypot(dx, dy);
+    dx /= len;
+    dy /= len;
+    player.facing = Math.atan2(dy, dx);
+    player.stepPhase += dt * 11;
+
+    const nx = player.x + dx * player.speed * dt;
+    const ny = player.y + dy * player.speed * dt;
+
+    if (!collides(nx, player.y, player.radius)) player.x = nx;
+    if (!collides(player.x, ny, player.radius)) player.y = ny;
+
+    // Auto-reveal adjacent tiles as player explores
+    const pc = Math.floor(player.x / TILE);
+    const pr = Math.floor(player.y / TILE);
+    revealAround(pc, pr, 1);
+
+    // Warn & bounce slightly if stepping on a hidden trap
+    if (tileAt(pc, pr) === T.HAZARD && !hazardMarks.has(keyOf(pc, pr))) {
+      hazardMarks.add(keyOf(pc, pr));
+      hitFlash = 0.35;
+      playTone(135, 0.25, 'sawtooth', 0.08, 80);
+      spawnBurst(player.x, player.y, '#e26d5a', 14);
+      showToast('Watch out! Unstable trap flagged.');
+      updateHUD();
+    }
+
+    // Check Exit Gate
+    if (pc === exitCell.c && pr === exitCell.r) {
+      if (routeLinked) {
+        triggerWin();
+      } else {
+        showToast('Connect a continuous safe route from Entry to Exit first!');
+      }
+    }
+  }
+
+  function collides(x, y, rad) {
+    const pts = [
+      [x - rad, y - rad],
+      [x + rad, y - rad],
+      [x - rad, y + rad],
+      [x + rad, y + rad],
+    ];
+    for (const [px, py] of pts) {
+      const c = Math.floor(px / TILE);
+      const r = Math.floor(py / TILE);
+      if (isSolid(c, r)) return true;
+    }
+    return false;
+  }
+
+  function triggerWin() {
+    levelWon = true;
+    const elapsed = Math.max(1, Math.round((performance.now() - levelStartTime) / 1000));
+    winSafeEl.textContent = String(safeMarks.size);
+    winHazardsEl.textContent = String(hazardMarks.size);
+    winTimeEl.textContent = `${elapsed}s`;
+
+    const isLast = levelIndex === LEVELS.length - 1;
+    winTitleEl.textContent = isLast ? 'All Ruins Mapped!' : 'Exit Gate Unlocked!';
+    winSummaryEl.textContent = isLast
+      ? 'Every ancient ruin now has a verified safe route for future expeditions.'
+      : `Your safe route through ${LEVELS[levelIndex].name} is complete.`;
+    document.getElementById('next-btn').textContent = isLast ? 'Play Again' : 'Next Ruin →';
+    winOverlay.classList.remove('hidden');
+
+    playTone(523, 0.16, 'triangle', 0.09);
+    setTimeout(() => playTone(659, 0.16, 'triangle', 0.09), 110);
+    setTimeout(() => playTone(784, 0.35, 'triangle', 0.1), 220);
+  }
+
+  // Rendering helpers
+  function drawFloorTile(c, r, t) {
+    const x = c * TILE;
+    const y = r * TILE;
+    const h = tileHash(c, r, 1);
+
+    // Base weathered sandstone / mossy earth
+    if (t === T.PATH || t === T.START || t === T.EXIT) {
+      ctx.fillStyle = h > 0.5 ? '#5c5242' : '#554b3c';
+    } else if (t === T.MOSS) {
+      ctx.fillStyle = '#3c4534';
+    } else {
+      ctx.fillStyle = h > 0.5 ? '#433c32' : '#3d362d';
+    }
+    ctx.fillRect(x, y, TILE, TILE);
+
+    // Subtle stone flagstone bevel
+    ctx.strokeStyle = 'rgba(20, 16, 12, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 1, y + 1, TILE - 2, TILE - 2);
+
+    if (t === T.PATH) {
+      // Carved worn cobble slabs
+      ctx.fillStyle = 'rgba(235, 214, 174, 0.09)';
+      ctx.fillRect(x + 6, y + 6, TILE - 12, TILE - 12);
+      ctx.strokeStyle = 'rgba(235, 214, 174, 0.14)';
+      ctx.strokeRect(x + 8, y + 8, TILE - 16, TILE - 16);
+    }
+
+    // Cracks
+    if (h > 0.62) {
+      ctx.strokeStyle = 'rgba(18, 15, 11, 0.48)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x + 12 + h * 10, y + 8);
+      ctx.lineTo(x + 28, y + 26);
+      ctx.lineTo(x + 36 + h * 8, y + 48);
+      ctx.stroke();
+    }
+
+    // Moss tufts
+    if (t === T.MOSS || h < 0.2) {
+      ctx.fillStyle = t === T.MOSS ? 'rgba(92, 134, 78, 0.72)' : 'rgba(84, 118, 70, 0.35)';
+      ctx.beginPath();
+      ctx.arc(x + 14 + h * 26, y + 14 + tileHash(c, r, 3) * 28, t === T.MOSS ? 9 : 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawWall(c, r) {
+    const x = c * TILE;
+    const y = r * TILE;
+    const h = tileHash(c, r, 7);
+
+    // Shadow cast onto south tile
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    ctx.fillRect(x, y + TILE - 4, TILE, 10);
+
+    // Wall top & stone front face (2.5D)
+    ctx.fillStyle = '#2d2720';
+    ctx.fillRect(x, y, TILE, TILE);
+
+    ctx.fillStyle = h > 0.45 ? '#6e6250' : '#655949';
+    ctx.fillRect(x + 2, y + 2, TILE - 4, TILE - 14);
+
+    ctx.fillStyle = '#473e33';
+    ctx.fillRect(x + 2, y + TILE - 12, TILE - 4, 10);
+
+    // Masonry lines
+    ctx.strokeStyle = 'rgba(20, 16, 12, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y + 24);
+    ctx.lineTo(x + TILE - 2, y + 24);
+    ctx.moveTo(x + TILE / 2, y + 2);
+    ctx.lineTo(x + TILE / 2, y + 24);
+    ctx.stroke();
+
+    // Occasional creeping moss
+    if (h > 0.66) {
+      ctx.fillStyle = 'rgba(88, 126, 72, 0.55)';
+      ctx.beginPath();
+      ctx.arc(x + 14, y + 10, 6, 0, Math.PI * 2);
+      ctx.arc(x + 22, y + 12, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawBrokenPillar(c, r) {
+    const cx = c * TILE + TILE / 2;
+    const cy = r * TILE + TILE / 2;
+    const h = tileHash(c, r, 11);
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 6, cy + 12, 22, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Plinth base
+    ctx.fillStyle = '#4e4538';
+    ctx.fillRect(cx - 21, cy - 12, 42, 30);
+    ctx.strokeStyle = 'rgba(20, 16, 12, 0.65)';
+    ctx.strokeRect(cx - 21, cy - 12, 42, 30);
+
+    // Cylindrical column drum
+    ctx.fillStyle = '#7b6f5b';
+    ctx.beginPath();
+    ctx.arc(cx, cy - 2, 17, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fractured top edge
+    ctx.fillStyle = '#9b8d75';
+    ctx.beginPath();
+    ctx.arc(cx - 2, cy - 5, 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#3b3328';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, cy - 6);
+    ctx.lineTo(cx + 1, cy - 2);
+    ctx.lineTo(cx + 8, cy - 11);
+    ctx.stroke();
+
+    // Rubble chips
+    ctx.fillStyle = '#6f6351';
+    ctx.beginPath();
+    ctx.arc(cx + (h > 0.5 ? 20 : -20), cy + 16, 5, 0, Math.PI * 2);
+    ctx.arc(cx + (h > 0.5 ? 12 : -13), cy + 20, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawStartArch(c, r) {
+    const cx = c * TILE + TILE / 2;
+    const cy = r * TILE + TILE / 2;
+    ctx.save();
+    ctx.strokeStyle = '#e6be6c';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(230, 190, 108, 0.16)';
+    ctx.fill();
+    ctx.fillStyle = '#e6be6c';
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('START', cx, cy);
+    ctx.restore();
+  }
+
+  function drawExitGate(c, r, time) {
+    const cx = c * TILE + TILE / 2;
+    const cy = r * TILE + TILE / 2;
+    const glow = 0.55 + Math.sin(time * 3.5) * 0.25;
+
+    // Aura
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 38);
+    if (routeLinked) {
+      grad.addColorStop(0, `rgba(123, 196, 157, ${glow})`);
+      grad.addColorStop(1, 'rgba(123, 196, 157, 0)');
+    } else {
+      grad.addColorStop(0, `rgba(230, 190, 108, ${glow * 0.5})`);
+      grad.addColorStop(1, 'rgba(230, 190, 108, 0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stone gate frame
+    ctx.strokeStyle = routeLinked ? '#7bc49d' : '#c9a45a';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(cx - 21, cy - 22, 42, 44);
+
+    // Inner rune arch
+    ctx.fillStyle = routeLinked ? 'rgba(123, 196, 157, 0.28)' : 'rgba(28, 22, 16, 0.72)';
+    ctx.fillRect(cx - 17, cy - 18, 34, 36);
+
+    ctx.fillStyle = routeLinked ? '#c8f5dc' : '#e6be6c';
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(routeLinked ? 'OPEN' : 'GATE', cx, cy);
+  }
+
+  function drawHazardHint(c, r, isMarked) {
+    const cx = c * TILE + TILE / 2;
+    const cy = r * TILE + TILE / 2;
+    ctx.save();
+    ctx.fillStyle = isMarked ? 'rgba(226, 109, 90, 0.28)' : 'rgba(226, 109, 90, 0.12)';
+    ctx.fillRect(c * TILE + 5, r * TILE + 5, TILE - 10, TILE - 10);
+
+    // Warning triangle glyph
+    ctx.strokeStyle = '#e26d5a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 12);
+    ctx.lineTo(cx + 12, cy + 10);
+    ctx.lineTo(cx - 12, cy + 10);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.fillStyle = '#e26d5a';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!', cx, cy + 3);
+    ctx.restore();
+  }
+
+  function drawSafeMark(c, r) {
+    const cx = c * TILE + TILE / 2;
+    const cy = r * TILE + TILE / 2;
+    ctx.save();
+    ctx.fillStyle = 'rgba(123, 196, 157, 0.16)';
+    ctx.fillRect(c * TILE + 6, r * TILE + 6, TILE - 12, TILE - 12);
+
+    // Diamond waymarker
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#7bc49d';
+    ctx.fillRect(-7, -7, 14, 14);
+    ctx.strokeStyle = '#18241d';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-7, -7, 14, 14);
+    ctx.restore();
+  }
+
+  function drawConnectedTrail(time) {
+    if (connectedPath.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = '#e6be6c';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([10, 8]);
+    ctx.lineDashOffset = -time * 28;
+    ctx.shadowColor = 'rgba(230, 190, 108, 0.8)';
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    connectedPath.forEach((p, i) => {
+      const px = p.c * TILE + TILE / 2;
+      const py = p.r * TILE + TILE / 2;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPlayer(time) {
+    const bob = player.moving ? Math.sin(player.stepPhase) * 2.2 : Math.sin(time * 2.5) * 0.8;
+    const x = player.x;
+    const y = player.y + bob;
+
+    // Lantern glow
+    const grad = ctx.createRadialGradient(x, y, 6, x, y, 125);
+    grad.addColorStop(0, 'rgba(255, 224, 150, 0.26)');
+    grad.addColorStop(1, 'rgba(255, 224, 150, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, 125, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(x, player.y + 13, 13, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cloak body
+    ctx.fillStyle = '#3b6b63';
+    ctx.beginPath();
+    ctx.arc(x, y + 2, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1b312d';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Satchel strap
+    ctx.fillStyle = '#d4a355';
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(player.facing) * 9, y + Math.sin(player.facing) * 9, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Explorer hat / head
+    ctx.fillStyle = '#f2dfc2';
+    ctx.beginPath();
+    ctx.arc(x, y - 5, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#7e5530';
+    ctx.beginPath();
+    ctx.ellipse(x, y - 7, 11, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function render(time) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Floor layer
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const t = grid[r][c];
+        if (t !== T.WALL) {
+          drawFloorTile(c, r, t);
+        }
+      }
+    }
+
+    // Hover highlight
+    if (gameStarted && !levelWon && inBounds(hoverCell.c, hoverCell.r) && !isSolid(hoverCell.c, hoverCell.r)) {
+      ctx.strokeStyle = 'rgba(230, 190, 108, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(hoverCell.c * TILE + 3, hoverCell.r * TILE + 3, TILE - 6, TILE - 6);
+    }
+
+    // Revealed hazards, safe marks, start/exit
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const t = grid[r][c];
+        const k = keyOf(c, r);
+        if (t === T.START) drawStartArch(c, r);
+        if (t === T.EXIT) drawExitGate(c, r, time);
+        if (safeMarks.has(k)) drawSafeMark(c, r);
+        if (hazardMarks.has(k)) {
+          drawHazardHint(c, r, true);
+        } else if (t === T.HAZARD && revealed.has(k)) {
+          drawHazardHint(c, r, false);
+        }
+      }
+    }
+
+    // Connected golden route line
+    drawConnectedTrail(time);
+
+    // Walls & Broken Pillars
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const t = grid[r][c];
+        if (t === T.WALL) drawWall(c, r);
+        else if (t === T.PILLAR) drawBrokenPillar(c, r);
+      }
+    }
+
+    // Expanding scan pulse rings
+    for (const p of pulses) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(230, 190, 108, ${p.alpha})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Player
+    drawPlayer(time);
+
+    // Particles
+    for (const pt of particles) {
+      const a = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.globalAlpha = a;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Ambient dust motes
+    for (const m of motes) {
+      ctx.fillStyle = `rgba(245, 224, 178, ${m.alpha})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle vignette
+    const vig = ctx.createRadialGradient(
+      canvas.width / 2, canvas.height / 2, 260,
+      canvas.width / 2, canvas.height / 2, 620
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(8,6,4,0.52)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Hazard hit flash
+    if (hitFlash > 0) {
+      ctx.fillStyle = `rgba(226, 109, 90, ${hitFlash * 0.45})`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  let lastTs = 0;
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+    lastTs = ts;
+    const time = ts / 1000;
+
+    if (gameStarted && !levelWon) {
+      movePlayer(dt);
+    }
+
+    // Update pulses
+    for (let i = pulses.length - 1; i >= 0; i--) {
+      const p = pulses[i];
+      p.r += 260 * dt;
+      p.alpha = Math.max(0, 1 - p.r / p.maxR);
+      if (p.r >= p.maxR) pulses.splice(i, 1);
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+
+    // Drift dust motes
+    for (const m of motes) {
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.x > canvas.width) m.x = 0;
+      if (m.y < 0) m.y = canvas.height;
+      if (m.y > canvas.height) m.y = 0;
+    }
+
+    if (hitFlash > 0) hitFlash = Math.max(0, hitFlash - dt);
+    if (toastTimer > 0) {
+      toastTimer -= dt;
+      if (toastTimer <= 0) toastEl.textContent = '';
+    }
+
+    render(time);
+    requestAnimationFrame(loop);
+  }
+
+  function screenToCell(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const mx = (ev.clientX - rect.left) * scaleX;
+    const my = (ev.clientY - rect.top) * scaleY;
+    return {
+      c: Math.floor(mx / TILE),
+      r: Math.floor(my / TILE),
+    };
+  }
+
+  // Events
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+      e.preventDefault();
+    }
+    keys.add(k);
+    ensureAudio();
+
+    if (k === ' ') triggerPulse();
+    if (k === 'e') {
+      const pc = Math.floor(player.x / TILE);
+      const pr = Math.floor(player.y / TILE);
+      toggleSafeMark(pc, pr);
+    }
+    if (k === 'q') {
+      const tc = inBounds(hoverCell.c, hoverCell.r) ? hoverCell.c : Math.floor(player.x / TILE);
+      const tr = inBounds(hoverCell.c, hoverCell.r) ? hoverCell.r : Math.floor(player.y / TILE);
+      toggleHazardMark(tc, tr);
+    }
+    if (k === 'r') loadLevel(levelIndex);
+  });
+
+  window.addEventListener('keyup', (e) => {
+    keys.delete(e.key.toLowerCase());
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    const cell = screenToCell(e);
+    hoverCell.c = cell.c;
+    hoverCell.r = cell.r;
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    hoverCell.c = -1;
+    hoverCell.r = -1;
+  });
+
+  canvas.addEventListener('click', (e) => {
+    ensureAudio();
+    const { c, r } = screenToCell(e);
+    toggleSafeMark(c, r);
+  });
+
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    ensureAudio();
+    const { c, r } = screenToCell(e);
+    toggleHazardMark(c, r);
+  });
+
+  document.getElementById('start-btn').addEventListener('click', () => {
+    ensureAudio();
+    gameStarted = true;
+    levelStartTime = performance.now();
+    startOverlay.classList.add('hidden');
+    showToast('Mark a continuous safe route from START to the Exit Gate.');
+  });
+
+  document.getElementById('next-btn').addEventListener('click', () => {
+    ensureAudio();
+    winOverlay.classList.add('hidden');
+    loadLevel(levelIndex + 1);
+  });
+
+  document.getElementById('reset-btn').addEventListener('click', () => {
+    ensureAudio();
+    loadLevel(levelIndex);
+  });
+
+  muteBtn.addEventListener('click', () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+  });
+
+  loadLevel(0);
+  requestAnimationFrame(loop);
+})();

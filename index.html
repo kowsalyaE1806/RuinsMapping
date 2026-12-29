@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ruins Mapping — Mark the Safe Route</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <header id="hud-top">
+      <div class="hud-brand">
+        <span class="glyph">◈</span>
+        <div>
+          <h1 id="level-title">Sunlit Courtyard</h1>
+          <p id="objective-text">Mark a continuous safe route from the <strong>Entry</strong> to the <strong>Exit Gate</strong></p>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill" id="route-status">
+          <span class="dot pending"></span>
+          <span id="route-label">Route: Unlinked</span>
+        </div>
+        <div class="stat-pill">
+          <span class="icon safe-icon">◆</span>
+          <span>Safe: <strong id="safe-count">0</strong></span>
+        </div>
+        <div class="stat-pill">
+          <span class="icon hazard-icon">▲</span>
+          <span>Hazards: <strong id="hazard-count">0</strong></span>
+        </div>
+        <button id="mute-btn" class="hud-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+        <button id="reset-btn" class="hud-btn" title="Reset Level (R)">↺ Reset</button>
+      </div>
+    </header>
+
+    <main id="canvas-wrap">
+      <canvas id="game-canvas" width="960" height="600"></canvas>
+
+      <!-- Title / Start Overlay -->
+      <div id="start-overlay" class="overlay">
+        <div class="overlay-card">
+          <div class="eyebrow">ANCIENT RUINS EXPEDITION</div>
+          <h2>Ruins Mapping</h2>
+          <p class="lead">
+            Navigate weathered stone pathways, broken pillars, and crumbling walls.
+            Survey hidden traps and <strong>mark a continuous safe route</strong> from the
+            Entry Arch to the Exit Gate.
+          </p>
+          <div class="controls-grid">
+            <div><kbd>WASD</kbd> / <kbd>↑↓←→</kbd><span>Move</span></div>
+            <div><kbd>Space</kbd><span>Pulse Scan</span></div>
+            <div><kbd>E</kbd> or <kbd>Click</kbd><span>Mark Safe</span></div>
+            <div><kbd>Q</kbd> or <kbd>R-Click</kbd><span>Flag Hazard</span></div>
+          </div>
+          <button id="start-btn" class="primary-btn">Begin Mapping</button>
+        </div>
+      </div>
+
+      <!-- Level Complete Overlay -->
+      <div id="win-overlay" class="overlay hidden">
+        <div class="overlay-card">
+          <div class="eyebrow">ROUTE VERIFIED</div>
+          <h2 id="win-title">Gate Unlocked!</h2>
+          <p id="win-summary" class="lead">
+            Your safe route guided the expedition cleanly to the Exit Gate.
+          </p>
+          <div class="win-metrics">
+            <div><strong id="win-safe">0</strong><span>Safe Marks</span></div>
+            <div><strong id="win-hazards">0</strong><span>Hazards Flagged</span></div>
+            <div><strong id="win-time">0s</strong><span>Time</span></div>
+          </div>
+          <button id="next-btn" class="primary-btn">Next Ruin →</button>
+        </div>
+      </div>
+    </main>
+
+    <footer id="hud-bottom">
+      <span><kbd>WASD</kbd> Move</span>
+      <span><kbd>Space</kbd> Survey Pulse</span>
+      <span><kbd>E</kbd> / <kbd>Left Click</kbd> Mark Safe Route</span>
+      <span><kbd>Q</kbd> / <kbd>Right Click</kbd> Flag Hazard</span>
+      <span><kbd>R</kbd> Reset</span>
+      <span id="status-toast" class="toast"></span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
