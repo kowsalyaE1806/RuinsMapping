@@ -846,6 +846,32 @@
       }
     }
 
+    // Base safe (green) vs dangerous (red) indicator on every walkable floor tile
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const t = grid[r][c];
+        if (t === T.WALL || t === T.PILLAR) continue;
+        const x = c * TILE;
+        const y = r * TILE;
+        if (t === T.HAZARD) {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+          ctx.fillRect(x + 3, y + 3, TILE - 6, TILE - 6);
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x + 4, y + 4, TILE - 8, TILE - 8);
+          drawHazardHint(c, r, hazardMarks.has(keyOf(c, r)));
+        } else if (t !== T.START && t !== T.EXIT) {
+          // Subtle green safe-tile indicator
+          ctx.fillStyle = 'rgba(46, 204, 113, 0.08)';
+          ctx.fillRect(x + 3, y + 3, TILE - 6, TILE - 6);
+          ctx.fillStyle = 'rgba(74, 222, 128, 0.55)';
+          ctx.beginPath();
+          ctx.arc(x + 11, y + 11, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
     // Hover highlight
     if (gameStarted && !levelWon && inBounds(hoverCell.c, hoverCell.r) && !isSolid(hoverCell.c, hoverCell.r)) {
       ctx.strokeStyle = 'rgba(230, 190, 108, 0.55)';
