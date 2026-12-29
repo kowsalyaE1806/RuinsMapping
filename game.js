@@ -145,6 +145,26 @@
         '################',
       ],
     },
+    {
+      name: 'Hidden Vault',
+      hiddenExit: true,
+      grid: [
+        '################',
+        '#S..=.P..X..=.M#',
+        '#.P.=...===.=..#',
+        '#...==B..U..=P.#',
+        '#.===..#..#.=..#',
+        '#..X.=.====.=..#',
+        '#.P..=.P..X.=..#',
+        '#..===..==..=.E#',
+        '#..M...B..U...##',
+        '################',
+      ],
+      movers: [
+        { r: 4, cMin: 5, cMax: 10, c: 5, dir: 1, speed: 2.2 },
+        { r: 6, cMin: 3, cMax: 9, c: 9, dir: -1, speed: 2.6 },
+      ],
+    },
   ];
 
   // DOM refs
@@ -219,6 +239,8 @@
   let pulses = [];               // expanding scan rings
   let particles = [];            // dust motes & chalk sparks
   let fallingZones = [];         // { c, r, timer, period, warningTime, impactTime, impacted }
+  let movingObstacles = [];      // { r, cMin, cMax, c, dir, speed }
+  let exitDiscovered = true;
   let hitFlash = 0;
   let hazardShiftTimer = 10;     // seconds until next hazard shift
 
@@ -348,6 +370,8 @@
     pulses = [];
     particles = [];
     fallingZones = [];
+    movingObstacles = (lvl.movers || []).map((m) => ({ ...m }));
+    exitDiscovered = !lvl.hiddenExit;
     hitFlash = 0;
     hazardShiftTimer = 10;
 
@@ -387,9 +411,11 @@
     player.y = startCell.r * TILE + TILE / 2;
     player.facing = 0;
 
-    // Reveal immediately around Start & Exit Gate so the goal is clear
+    // Reveal immediately around Start (and Exit unless it's a hidden exit)
     revealAround(startCell.c, startCell.r, 2);
-    revealAround(exitCell.c, exitCell.r, 1);
+    if (exitDiscovered) {
+      revealAround(exitCell.c, exitCell.r, 1);
+    }
 
     levelTitleEl.textContent = `${levelIndex + 1}. ${lvl.name}`;
     levelStartTime = performance.now();
@@ -1165,7 +1191,15 @@
         const t = grid[r][c];
         const k = keyOf(c, r);
         if (t === T.START) drawStartArch(c, r);
-        if (t === T.EXIT) drawExitGate(c, r, time);
+        if (t === T.EXIT) {
+          if (exitDiscovered) {
+            drawExitGate(c, r, time);
+          } else {
+            // Subtle shimmer hinting that a hidden exit lies here
+            ctx.fillStyle = `rgba(230, 190, 108, ${0.12 + Math.sin(time * 4) * 0.06})`;
+            ctx.fillRect(c * TILE + 8, r * TILE + 8, TILE - 16, TILE - 16);
+          }
+        }
         if (safeMarks.has(k)) drawSafeMark(c, r);
         if (hazardMarks.has(k)) {
           drawHazardHint(c, r, true);
@@ -1178,6 +1212,30 @@
     // Live links between adjacent marked safe tiles + completed golden route
     drawPartialConnections();
     drawConnectedTrail(time);
+
+    // Moving stone obstacles
+    for (const m of movingObstacles) {
+      const mx = m.c * TILE + TILE / 2;
+      const my = m.r * TILE + TILE / 2;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(mx + 3, my + 8, 19, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#756859';
+      ctx.beginPath();
+      ctx.arc(mx, my, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('◆', mx, my);
+      ctx.restore();
+    }
 
     // Falling stone hazard warning indicators & stones
     for (const z of fallingZones) {
@@ -1307,6 +1365,29 @@
       if (hazardShiftTimer <= 0) {
         hazardShiftTimer = levelIndex === LEVELS.length - 1 ? 6 : 10;
         shiftHazards();
+      }
+    }
+
+    // Update moving obstacles & check hidden exit discovery
+    if (gameStarted && !levelWon) {
+      if (!exitDiscovered && revealed.has(keyOf(exitCell.c, exitCell.r))) {
+        exitDiscovered = true;
+        playTone(587, 0.25, 'triangle', 0.09, 880);
+        showToast('Hidden Exit discovered! Connect your safe route to escape.');
+      }
+      for (const m of movingObstacles) {
+        m.c += m.dir * m.speed * dt;
+        if (m.c >= m.cMax) { m.c = m.cMax; m.dir = -1; }
+        if (m.c <= m.cMin) { m.c = m.cMin; m.dir = 1; }
+        const mx = m.c * TILE + TILE / 2;
+        const my = m.r * TILE + TILE / 2;
+        if (Math.hypot(player.x - mx, player.y - my) < player.radius + 16) {
+          hitFlash = 0.35;
+          playTone(120, 0.22, 'sawtooth', 0.08, 70);
+          player.x = startCell.c * TILE + TILE / 2;
+          player.y = startCell.r * TILE + TILE / 2;
+          showToast('Hit a moving obstacle! Returned to START.');
+        }
       }
     }
 
