@@ -546,11 +546,16 @@
     winTimeEl.textContent = `${elapsed}s`;
 
     const isLast = levelIndex === LEVELS.length - 1;
-    winTitleEl.textContent = isLast ? 'All Ruins Mapped!' : 'Exit Gate Unlocked!';
+    const nextNum = levelIndex + 2;
+    winTitleEl.textContent = isLast
+      ? 'All Ruins Mapped!'
+      : `Level ${nextNum} Unlocked!`;
     winSummaryEl.textContent = isLast
       ? 'Every ancient ruin now has a verified safe route for future expeditions.'
-      : `Your safe route through ${LEVELS[levelIndex].name} is complete.`;
-    document.getElementById('next-btn').textContent = isLast ? 'Play Again' : 'Next Ruin →';
+      : `Escape challenge complete! You followed the mapped route to the exit in ${LEVELS[levelIndex].name}.`;
+    document.getElementById('next-btn').textContent = isLast
+      ? 'Play Again'
+      : `Play Level ${nextNum} →`;
     winOverlay.classList.remove('hidden');
 
     playTone(523, 0.16, 'triangle', 0.09);
