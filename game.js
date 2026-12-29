@@ -19,6 +19,8 @@
     START: 'S',
     EXIT: 'E',
     MOSS: 'M',
+    BROKEN: 'B',
+    UNSTABLE: 'U',
   };
 
   // Three handcrafted ancient ruin layouts
@@ -117,10 +119,10 @@
       name: 'Three Paths',
       grid: [
         '################',
-        '#S.==X==.==X==.#',
+        '#S.==B==.==U==.#',
         '#.############.#',
         '#..#..P..P..#..#',
-        '#..==.X==X.==.E#',
+        '#..==.U==B.==.E#',
         '#.############.#',
         '#..=.===.===.=##',
         '#..=.M.===.M.=.#',
@@ -234,6 +236,8 @@
     if (t === T.START) return 'Entry Arch';
     if (t === T.EXIT) return 'Exit Gate';
     if (t === T.MOSS) return 'Mossy Floor';
+    if (t === T.BROKEN) return 'Broken Floor';
+    if (t === T.UNSTABLE) return 'Unstable Platform';
     if (t === T.HAZARD) return 'Floor Tile';
     return 'Ruins Floor';
   }
@@ -650,7 +654,7 @@
 
   function isBlocked(c, r) {
     const t = tileAt(c, r);
-    return t === T.WALL || t === T.PILLAR || t === T.HAZARD;
+    return t === T.WALL || t === T.PILLAR || t === T.HAZARD || t === T.BROKEN || t === T.UNSTABLE;
   }
 
   function collidesHazard(x, y, rad) {
@@ -1061,7 +1065,30 @@
         if (t === T.WALL || t === T.PILLAR) continue;
         const x = c * TILE;
         const y = r * TILE;
-        if (t === T.HAZARD) {
+        if (t === T.BROKEN) {
+          // Broken floor chasm with jagged cracks
+          ctx.fillStyle = '#181410';
+          ctx.fillRect(x + 4, y + 4, TILE - 8, TILE - 8);
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + 8, y + 8);
+          ctx.lineTo(x + 26, y + 24);
+          ctx.lineTo(x + 18, y + 48);
+          ctx.moveTo(x + 34, y + 12);
+          ctx.lineTo(x + 46, y + 36);
+          ctx.stroke();
+        } else if (t === T.UNSTABLE) {
+          // Unstable wobbling stone platform with amber cracks
+          const sway = Math.sin(time * 8 + c + r) * 1.6;
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.2)';
+          ctx.fillRect(x + 5 + sway, y + 5, TILE - 10, TILE - 10);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(x + 6 + sway, y + 6, TILE - 12, TILE - 12);
+          ctx.setLineDash([]);
+        } else if (t === T.HAZARD) {
           if (revealed.has(keyOf(c, r)) || hazardMarks.has(keyOf(c, r))) {
             ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
             ctx.fillRect(x + 3, y + 3, TILE - 6, TILE - 6);
