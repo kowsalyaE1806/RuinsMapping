@@ -182,6 +182,8 @@
   const winHazardsEl = document.getElementById('win-hazards');
   const winTimeEl = document.getElementById('win-time');
   const muteBtn = document.getElementById('mute-btn');
+  const collapseTimerEl = document.getElementById('collapse-timer');
+  const timerPillEl = document.getElementById('timer-pill');
   const selectedReadoutEl = document.getElementById('selected-readout');
   const toolButtons = document.querySelectorAll('.tool-btn[data-tool]');
   const applyBtn = document.getElementById('apply-btn');
@@ -243,6 +245,7 @@
   let exitDiscovered = true;
   let hitFlash = 0;
   let hazardShiftTimer = 10;     // seconds until next hazard shift
+  let collapseTimeLeft = 90;     // seconds before ruins collapse
 
   const player = {
     x: 90,
@@ -382,7 +385,9 @@
     movingObstacles = (lvl.movers || []).map((m) => ({ ...m }));
     exitDiscovered = !lvl.hiddenExit;
     hitFlash = 0;
-    hazardShiftTimer = 10;
+    hazardShiftTimer = levelIndex === LEVELS.length - 1 ? 6 : 10;
+    collapseTimeLeft = Math.max(60, 95 - levelIndex * 5);
+    updateTimerDisplay();
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -633,6 +638,15 @@
     checkRouteConnection();
     updateHUD();
     updateSelectedReadout();
+  }
+
+  function updateTimerDisplay() {
+    const secs = Math.max(0, Math.ceil(collapseTimeLeft));
+    const m = String(Math.floor(secs / 60)).padStart(2, '0');
+    const s = String(secs % 60).padStart(2, '0');
+    collapseTimerEl.textContent = `${m}:${s}`;
+    timerPillEl.classList.toggle('urgent', secs <= 25 && secs > 10);
+    timerPillEl.classList.toggle('critical', secs <= 10);
   }
 
   function updateHUD() {
@@ -1387,8 +1401,16 @@
       movePlayer(dt);
     }
 
-    // Periodically shift hazard locations so players must adapt & reroute
+    // Periodically shift hazard locations & tick down collapse timer
     if (gameStarted && !levelWon) {
+      collapseTimeLeft -= dt;
+      updateTimerDisplay();
+      if (collapseTimeLeft <= 0) {
+        playTone(100, 0.45, 'sawtooth', 0.1, 55);
+        showToast('The ruins collapsed! Resetting level...');
+        loadLevel(levelIndex);
+      }
+
       hazardShiftTimer -= dt;
       if (hazardShiftTimer <= 0) {
         hazardShiftTimer = levelIndex === LEVELS.length - 1 ? 6 : 10;
