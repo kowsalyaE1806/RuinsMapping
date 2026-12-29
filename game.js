@@ -98,6 +98,21 @@
         '################',
       ],
     },
+    {
+      name: 'Collapsing Sanctum',
+      grid: [
+        '################',
+        '#S.==.X.P..==.X#',
+        '#.P=.===.X.=P.=#',
+        '#..=..P..=.=.X=#',
+        '#.X==.X.#.===.=#',
+        '#...=.#..P..=.=#',
+        '#.===.=.===.=.P#',
+        '#.=X.P..X..===.#',
+        '#.====.M.====.E#',
+        '################',
+      ],
+    },
   ];
 
   // DOM refs
@@ -1233,7 +1248,7 @@
     if (gameStarted && !levelWon) {
       hazardShiftTimer -= dt;
       if (hazardShiftTimer <= 0) {
-        hazardShiftTimer = 10;
+        hazardShiftTimer = levelIndex === LEVELS.length - 1 ? 6 : 10;
         shiftHazards();
       }
     }
