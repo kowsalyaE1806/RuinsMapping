@@ -764,6 +764,42 @@
     ctx.restore();
   }
 
+  function drawPartialConnections() {
+    const startKey = keyOf(startCell.c, startCell.r);
+    const exitKey = keyOf(exitCell.c, exitCell.r);
+    const isRouteNode = (c, r) => {
+      if (!inBounds(c, r) || isSolid(c, r)) return false;
+      const k = keyOf(c, r);
+      return k === startKey || k === exitKey || safeMarks.has(k);
+    };
+
+    ctx.save();
+    ctx.strokeStyle = routeLinked ? 'rgba(123, 196, 157, 0.45)' : 'rgba(123, 196, 157, 0.72)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (!isRouteNode(c, r)) continue;
+        const x1 = c * TILE + TILE / 2;
+        const y1 = r * TILE + TILE / 2;
+        // Connect right and down neighbors to avoid drawing duplicates
+        if (isRouteNode(c + 1, r)) {
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x1 + TILE, y1);
+          ctx.stroke();
+        }
+        if (isRouteNode(c, r + 1)) {
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x1, y1 + TILE);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   function drawConnectedTrail(time) {
     if (connectedPath.length < 2) return;
     ctx.save();
@@ -914,7 +950,8 @@
       }
     }
 
-    // Connected golden route line
+    // Live links between adjacent marked safe tiles + completed golden route
+    drawPartialConnections();
     drawConnectedTrail(time);
 
     // Walls & Broken Pillars
