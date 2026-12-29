@@ -50,22 +50,52 @@
     <main id="canvas-wrap">
       <canvas id="game-canvas" width="960" height="600"></canvas>
 
-      <!-- Title / Start Overlay -->
+      <!-- Title / How to Play Overlay -->
       <div id="start-overlay" class="overlay">
-        <div class="overlay-card">
-          <div class="eyebrow">ANCIENT RUINS EXPEDITION</div>
+        <div class="overlay-card how-to-play-card">
+          <div class="eyebrow">ANCIENT RUINS EXPEDITION · HOW TO PLAY</div>
           <h2>Ruins Mapping</h2>
-          <p class="lead">
-            Navigate weathered stone pathways, broken pillars, and crumbling walls.
-            Survey hidden traps and <strong>mark a continuous safe route</strong> from the
-            Entry Arch to the Exit Gate.
-          </p>
-          <div class="controls-grid">
-            <div><kbd>WASD</kbd> / <kbd>↑↓←→</kbd><span>Move</span></div>
-            <div><kbd>Space</kbd><span>Pulse Scan</span></div>
-            <div><kbd>E</kbd> or <kbd>Click</kbd><span>Mark Safe</span></div>
-            <div><kbd>Q</kbd> or <kbd>R-Click</kbd><span>Flag Hazard</span></div>
+
+          <div class="htp-section">
+            <h3>Objective</h3>
+            <p class="lead-compact">
+              Explore the ancient ruins, inspect floor tiles for hidden traps and hazards,
+              and <strong>mark a continuous safe route</strong> from <strong>START</strong> to
+              the <strong>Exit Gate</strong> before the collapse countdown reaches <code>00:00</code>.
+            </p>
           </div>
+
+          <div class="htp-section">
+            <h3>Step-by-Step Instructions</h3>
+            <ol class="htp-steps">
+              <li><strong>Explore &amp; Scan:</strong> Move around and press <kbd>Space</kbd> (or click <em>Scan</em>) to reveal hidden floor traps.</li>
+              <li><strong>Avoid Hazards:</strong> Watch for red traps, broken floors, unstable platforms, falling stone rings, and moving sentinels.</li>
+              <li><strong>Mark Safe Route:</strong> Select safe green floor tiles and link them continuously from <strong>START</strong> to the <strong>Exit Gate</strong>.</li>
+              <li><strong>Adapt &amp; Escape:</strong> Reroute if danger zones shift, then walk through the glowing <strong>OPEN</strong> Exit Gate before time runs out.</li>
+            </ol>
+          </div>
+
+          <div class="htp-controls-split">
+            <div>
+              <h3>Movement Controls</h3>
+              <ul class="htp-list">
+                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑↓←→</kbd> — Move player</li>
+                <li><kbd>F</kbd> — Select tile ahead</li>
+                <li><kbd>Space</kbd> — Survey / Trap Scanner</li>
+                <li><kbd>R</kbd> — Reset current chamber</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Mapping Controls</h3>
+              <ul class="htp-list">
+                <li><kbd>1</kbd> — Safe Route tool (<span class="safe-icon">●</span>)</li>
+                <li><kbd>2</kbd> — Hazard Flag tool (<span class="hazard-icon">▲</span>)</li>
+                <li><kbd>3</kbd> — Erase Mark tool (✕)</li>
+                <li><kbd>Click</kbd> / <kbd>E</kbd> — Mark · <kbd>R-Click</kbd> / <kbd>Q</kbd> — Flag</li>
+              </ul>
+            </div>
+          </div>
+
           <button id="start-btn" class="primary-btn">Begin Mapping</button>
         </div>
       </div>

@@ -1228,12 +1228,8 @@
   function render(time) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Continuous subtle screen shake for the unstable ruins environment
-    const shakeAmp = gameStarted && !levelWon ? 1.6 + Math.min(2.2, levelIndex * 0.35) : 0.7;
-    const shakeX = Math.sin(time * 29) * shakeAmp * 0.6 + Math.cos(time * 43) * shakeAmp * 0.4;
-    const shakeY = Math.cos(time * 31) * shakeAmp * 0.6 + Math.sin(time * 37) * shakeAmp * 0.4;
+    // Steady camera transform (continuous screen shake removed for visual clarity)
     ctx.save();
-    ctx.translate(shakeX, shakeY);
 
     // Floor layer
     for (let r = 0; r < ROWS; r++) {

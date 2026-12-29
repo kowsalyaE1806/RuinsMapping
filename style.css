@@ -241,6 +241,76 @@ html, body {
   gap: 6px;
 }
 
+.how-to-play-card {
+  max-width: 640px;
+  text-align: left;
+  padding: 22px 26px;
+}
+
+.how-to-play-card .eyebrow,
+.how-to-play-card h2 {
+  text-align: center;
+}
+
+.how-to-play-card h2 {
+  margin-bottom: 14px;
+}
+
+.htp-section {
+  margin-bottom: 12px;
+}
+
+.how-to-play-card h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+  margin-bottom: 5px;
+}
+
+.lead-compact {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #d6cab5;
+}
+
+.lead-compact strong {
+  color: var(--sage);
+}
+
+.htp-steps {
+  margin-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #cfc3ae;
+  display: grid;
+  gap: 3px;
+}
+
+.htp-controls-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+}
+
+.htp-list {
+  list-style: none;
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: #cfc3ae;
+}
+
+.how-to-play-card .primary-btn {
+  display: flex;
+  margin: 0 auto;
+}
+
 .win-metrics {
   display: flex;
   justify-content: space-around;
