@@ -103,6 +103,7 @@
   const selectedReadoutEl = document.getElementById('selected-readout');
   const toolButtons = document.querySelectorAll('.tool-btn[data-tool]');
   const applyBtn = document.getElementById('apply-btn');
+  const scanBtn = document.getElementById('scan-btn');
 
   // Audio helper (Web Audio API)
   let audioCtx = null;
@@ -961,12 +962,23 @@
         const x = c * TILE;
         const y = r * TILE;
         if (t === T.HAZARD) {
-          ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
-          ctx.fillRect(x + 3, y + 3, TILE - 6, TILE - 6);
-          ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(x + 4, y + 4, TILE - 8, TILE - 8);
-          drawHazardHint(c, r, hazardMarks.has(keyOf(c, r)));
+          if (revealed.has(keyOf(c, r)) || hazardMarks.has(keyOf(c, r))) {
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+            ctx.fillRect(x + 3, y + 3, TILE - 6, TILE - 6);
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(x + 4, y + 4, TILE - 8, TILE - 8);
+            drawHazardHint(c, r, hazardMarks.has(keyOf(c, r)));
+          } else {
+            // Subtle hairline crack hints that a hidden trap may be beneath
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x + 14, y + 18);
+            ctx.lineTo(x + 30, y + 30);
+            ctx.lineTo(x + 44, y + 24);
+            ctx.stroke();
+          }
         } else if (t !== T.START && t !== T.EXIT) {
           // Subtle green safe-tile indicator
           ctx.fillStyle = 'rgba(46, 204, 113, 0.08)';
@@ -1297,6 +1309,11 @@
     const tc = inBounds(selectedCell.c, selectedCell.r) ? selectedCell.c : Math.floor(player.x / TILE);
     const tr = inBounds(selectedCell.c, selectedCell.r) ? selectedCell.r : Math.floor(player.y / TILE);
     applyActiveTool(tc, tr);
+  });
+
+  scanBtn.addEventListener('click', () => {
+    ensureAudio();
+    triggerPulse();
   });
 
   document.getElementById('start-btn').addEventListener('click', () => {
