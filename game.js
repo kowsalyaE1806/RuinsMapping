@@ -235,8 +235,8 @@
   const winOverlay = document.getElementById('win-overlay');
   const winTitleEl = document.getElementById('win-title');
   const winSummaryEl = document.getElementById('win-summary');
-  const winSafeEl = document.getElementById('win-safe');
-  const winHazardsEl = document.getElementById('win-hazards');
+  const winScoreEl = document.getElementById('win-score');
+  const winPhasesEl = document.getElementById('win-phases');
   const winTimeEl = document.getElementById('win-time');
   const muteBtn = document.getElementById('mute-btn');
   const collapseTimerEl = document.getElementById('collapse-timer');
@@ -865,6 +865,17 @@
     const accuracyBonus = routeLinked ? 150 : 0;
     score += speedBonus + accuracyBonus;
     updateHUD();
+
+    winScoreEl.textContent = String(score);
+    winPhasesEl.textContent = `${levelIndex + 1}/${LEVELS.length}`;
+    winTimeEl.textContent = `${elapsed}s`;
+
+    // Celebratory golden particle burst animation
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    spawnBurst(cx, cy, '#e6be6c', 32);
+    spawnBurst(cx - 140, cy - 60, '#7bc49d', 24);
+    spawnBurst(cx + 140, cy - 60, '#f59e0b', 24);
 
     winSummaryEl.textContent = isLast
       ? `You escaped all ruins! +${speedBonus} speed & +${accuracyBonus} route bonus (Total: ${score} pts).`
@@ -1723,6 +1734,7 @@
   document.getElementById('next-btn').addEventListener('click', () => {
     ensureAudio();
     winOverlay.classList.add('hidden');
+    if (levelIndex === LEVELS.length - 1) score = 0;
     loadLevel(levelIndex + 1);
   });
 
