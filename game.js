@@ -471,23 +471,29 @@
     const nx = player.x + dx * player.speed * dt;
     const ny = player.y + dy * player.speed * dt;
 
-    if (!collides(nx, player.y, player.radius)) player.x = nx;
-    if (!collides(player.x, ny, player.radius)) player.y = ny;
+    let blockedByHazard = false;
+    if (!collides(nx, player.y, player.radius)) {
+      player.x = nx;
+    } else if (collidesHazard(nx, player.y, player.radius)) {
+      blockedByHazard = true;
+    }
+
+    if (!collides(player.x, ny, player.radius)) {
+      player.y = ny;
+    } else if (collidesHazard(player.x, ny, player.radius)) {
+      blockedByHazard = true;
+    }
+
+    if (blockedByHazard && hitFlash <= 0) {
+      hitFlash = 0.22;
+      playTone(135, 0.16, 'sawtooth', 0.06, 85);
+      showToast('Blocked! Dangerous tile — stay on the safe route.');
+    }
 
     // Auto-reveal adjacent tiles as player explores
     const pc = Math.floor(player.x / TILE);
     const pr = Math.floor(player.y / TILE);
     revealAround(pc, pr, 1);
-
-    // Warn & bounce slightly if stepping on a hidden trap
-    if (tileAt(pc, pr) === T.HAZARD && !hazardMarks.has(keyOf(pc, pr))) {
-      hazardMarks.add(keyOf(pc, pr));
-      hitFlash = 0.35;
-      playTone(135, 0.25, 'sawtooth', 0.08, 80);
-      spawnBurst(player.x, player.y, '#e26d5a', 14);
-      showToast('Watch out! Unstable trap flagged.');
-      updateHUD();
-    }
 
     // Check Exit Gate
     if (pc === exitCell.c && pr === exitCell.r) {
@@ -497,6 +503,24 @@
         showToast('Connect a continuous safe route from Entry to Exit first!');
       }
     }
+  }
+
+  function isBlocked(c, r) {
+    const t = tileAt(c, r);
+    return t === T.WALL || t === T.PILLAR || t === T.HAZARD;
+  }
+
+  function collidesHazard(x, y, rad) {
+    const pts = [
+      [x - rad, y - rad],
+      [x + rad, y - rad],
+      [x - rad, y + rad],
+      [x + rad, y + rad],
+    ];
+    for (const [px, py] of pts) {
+      if (tileAt(Math.floor(px / TILE), Math.floor(py / TILE)) === T.HAZARD) return true;
+    }
+    return false;
   }
 
   function collides(x, y, rad) {
@@ -509,7 +533,7 @@
     for (const [px, py] of pts) {
       const c = Math.floor(px / TILE);
       const r = Math.floor(py / TILE);
-      if (isSolid(c, r)) return true;
+      if (isBlocked(c, r)) return true;
     }
     return false;
   }
