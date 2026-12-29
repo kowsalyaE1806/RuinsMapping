@@ -762,8 +762,8 @@
       ? 'All Ruins Mapped!'
       : `Level ${nextNum} Unlocked!`;
     winSummaryEl.textContent = isLast
-      ? 'Every ancient ruin now has a verified safe route for future expeditions.'
-      : `Escape challenge complete! You followed the mapped route to the exit in ${LEVELS[levelIndex].name}.`;
+      ? `You escaped all ruins with ${Math.ceil(collapseTimeLeft)}s left on the collapse timer!`
+      : `Escaped ${LEVELS[levelIndex].name} with ${Math.ceil(collapseTimeLeft)}s to spare!`;
     document.getElementById('next-btn').textContent = isLast
       ? 'Play Again'
       : `Play Level ${nextNum} →`;
