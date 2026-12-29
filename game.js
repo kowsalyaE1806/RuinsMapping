@@ -165,6 +165,25 @@
         { r: 6, cMin: 3, cMax: 9, c: 9, dir: -1, speed: 2.6 },
       ],
     },
+    {
+      name: 'Grand Escape (Final)',
+      grid: [
+        '################',
+        '#S.===.P.X.===.#',
+        '#.P..=.B.#.=.=.#',
+        '#..===.U...=.=.#',
+        '#.X..=.===.=.P.#',
+        '#.##.=.X...=.=.#',
+        '#..=.P.===.=.X.#',
+        '#..===..B..===E#',
+        '#..M...U...M...#',
+        '################',
+      ],
+      movers: [
+        { r: 3, cMin: 4, cMax: 10, c: 4, dir: 1, speed: 2.8 },
+        { r: 6, cMin: 3, cMax: 11, c: 11, dir: -1, speed: 3.1 },
+      ],
+    },
   ];
 
   // DOM refs
@@ -789,7 +808,7 @@
     const isLast = levelIndex === LEVELS.length - 1;
     const nextNum = levelIndex + 2;
     winTitleEl.textContent = isLast
-      ? 'All Ruins Mapped!'
+      ? 'Grand Escape Complete!'
       : `Level ${nextNum} Unlocked!`;
     // Award speed & accuracy bonus on escape
     const speedBonus = Math.max(0, Math.ceil(collapseTimeLeft)) * 10;
