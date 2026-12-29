@@ -334,6 +334,15 @@
     alpha: 0.18 + Math.random() * 0.35,
   }));
 
+  // Small falling pebbles & dust streams for the unstable ruins atmosphere
+  const pebbles = Array.from({ length: 18 }, () => ({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    vy: 140 + Math.random() * 160,
+    size: 1.8 + Math.random() * 2.6,
+    alpha: 0.35 + Math.random() * 0.4,
+  }));
+
   function keyOf(c, r) {
     return `${c},${r}`;
   }
@@ -1089,6 +1098,13 @@
   function render(time) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+    // Continuous subtle screen shake for the unstable ruins environment
+    const shakeAmp = gameStarted && !levelWon ? 1.6 + Math.min(2.2, levelIndex * 0.35) : 0.7;
+    const shakeX = Math.sin(time * 29) * shakeAmp * 0.6 + Math.cos(time * 43) * shakeAmp * 0.4;
+    const shakeY = Math.cos(time * 31) * shakeAmp * 0.6 + Math.sin(time * 37) * shakeAmp * 0.4;
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+
     // Floor layer
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -1332,6 +1348,18 @@
       ctx.fill();
     }
 
+    // Small falling stone chips & dust streaks
+    for (const pb of pebbles) {
+      ctx.fillStyle = `rgba(168, 152, 128, ${pb.alpha})`;
+      ctx.beginPath();
+      ctx.arc(pb.x, pb.y, pb.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(218, 200, 170, ${pb.alpha * 0.32})`;
+      ctx.fillRect(pb.x - 1, pb.y - 14, 2, 12);
+    }
+
+    ctx.restore(); // end screen shake transform
+
     // Subtle vignette
     const vig = ctx.createRadialGradient(
       canvas.width / 2, canvas.height / 2, 260,
@@ -1442,6 +1470,15 @@
       if (m.x > canvas.width) m.x = 0;
       if (m.y < 0) m.y = canvas.height;
       if (m.y > canvas.height) m.y = 0;
+    }
+
+    // Update small falling pebbles
+    for (const pb of pebbles) {
+      pb.y += pb.vy * dt;
+      if (pb.y > canvas.height + 10) {
+        pb.y = -10 - Math.random() * 60;
+        pb.x = Math.random() * canvas.width;
+      }
     }
 
     if (hitFlash > 0) hitFlash = Math.max(0, hitFlash - dt);
