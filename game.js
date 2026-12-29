@@ -173,6 +173,7 @@
   let particles = [];            // dust motes & chalk sparks
   let fallingZones = [];         // { c, r, timer, period, warningTime, impactTime, impacted }
   let hitFlash = 0;
+  let hazardShiftTimer = 10;     // seconds until next hazard shift
 
   const player = {
     x: 90,
@@ -299,6 +300,7 @@
     particles = [];
     fallingZones = [];
     hitFlash = 0;
+    hazardShiftTimer = 10;
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -494,6 +496,59 @@
         showToast('Safe route connected! Walk to the Exit Gate.');
       }
     }
+  }
+
+  function shiftHazards() {
+    const hazards = [];
+    const safeCandidates = [];
+    for (let r = 1; r < ROWS - 1; r++) {
+      for (let c = 2; c < COLS - 2; c++) {
+        const t = grid[r][c];
+        const k = keyOf(c, r);
+        if (t === T.HAZARD) hazards.push({ c, r });
+        else if (t === T.FLOOR || t === T.PATH || t === T.MOSS) {
+          // Prefer non-player position
+          const pc = Math.floor(player.x / TILE);
+          const pr = Math.floor(player.y / TILE);
+          if (!(c === pc && r === pr)) safeCandidates.push({ c, r, marked: safeMarks.has(k) });
+        }
+      }
+    }
+    if (hazards.length === 0 || safeCandidates.length === 0) return;
+
+    const oldH = hazards[Math.floor(Math.random() * hazards.length)];
+    const newH = safeCandidates[Math.floor(Math.random() * safeCandidates.length)];
+
+    // Revert old hazard to safe floor
+    grid[oldH.r][oldH.c] = T.FLOOR;
+    hazardMarks.delete(keyOf(oldH.c, oldH.r));
+
+    // Convert safe tile to dangerous hazard
+    grid[newH.r][newH.c] = T.HAZARD;
+    const nk = keyOf(newH.c, newH.r);
+    revealed.add(nk);
+    pulses.push({
+      x: newH.c * TILE + TILE / 2,
+      y: newH.r * TILE + TILE / 2,
+      r: 8,
+      maxR: TILE * 1.4,
+      alpha: 0.9,
+    });
+
+    if (safeMarks.has(nk)) {
+      safeMarks.delete(nk);
+      hazardMarks.add(nk);
+      hitFlash = 0.28;
+      playTone(170, 0.24, 'sawtooth', 0.07, 100);
+      showToast('Hazards shifted! A marked safe tile turned dangerous — reroute!');
+    } else {
+      playTone(260, 0.14, 'triangle', 0.05, 190);
+      showToast('Ruins shifted! A hazard moved to a new tile.');
+    }
+
+    checkRouteConnection();
+    updateHUD();
+    updateSelectedReadout();
   }
 
   function updateHUD() {
@@ -1172,6 +1227,15 @@
 
     if (gameStarted && !levelWon) {
       movePlayer(dt);
+    }
+
+    // Periodically shift hazard locations so players must adapt & reroute
+    if (gameStarted && !levelWon) {
+      hazardShiftTimer -= dt;
+      if (hazardShiftTimer <= 0) {
+        hazardShiftTimer = 10;
+        shiftHazards();
+      }
     }
 
     // Update falling stone hazards
