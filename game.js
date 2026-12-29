@@ -223,6 +223,7 @@
   const collapseTimerEl = document.getElementById('collapse-timer');
   const timerPillEl = document.getElementById('timer-pill');
   const scoreCountEl = document.getElementById('score-count');
+  const mapPctEl = document.getElementById('map-pct');
   const selectedReadoutEl = document.getElementById('selected-readout');
   const toolButtons = document.querySelectorAll('.tool-btn[data-tool]');
   const applyBtn = document.getElementById('apply-btn');
@@ -720,6 +721,17 @@
     safeCountEl.textContent = String(safeMarks.size);
     hazardCountEl.textContent = String(hazardMarks.size);
     scoreCountEl.textContent = String(score);
+    let walkable = 0;
+    let seen = 0;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (!isSolid(c, r)) {
+          walkable++;
+          if (revealed.has(keyOf(c, r))) seen++;
+        }
+      }
+    }
+    mapPctEl.textContent = walkable > 0 ? `${Math.round((seen / walkable) * 100)}%` : '0%';
     const dot = routeStatusEl.querySelector('.dot');
     if (routeLinked) {
       dot.classList.add('linked');
