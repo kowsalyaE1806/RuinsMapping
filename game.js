@@ -184,6 +184,7 @@
   const muteBtn = document.getElementById('mute-btn');
   const collapseTimerEl = document.getElementById('collapse-timer');
   const timerPillEl = document.getElementById('timer-pill');
+  const scoreCountEl = document.getElementById('score-count');
   const selectedReadoutEl = document.getElementById('selected-readout');
   const toolButtons = document.querySelectorAll('.tool-btn[data-tool]');
   const applyBtn = document.getElementById('apply-btn');
@@ -246,6 +247,7 @@
   let hitFlash = 0;
   let hazardShiftTimer = 10;     // seconds until next hazard shift
   let collapseTimeLeft = 90;     // seconds before ruins collapse
+  let score = 0;
 
   const player = {
     x: 90,
@@ -508,6 +510,7 @@
     } else {
       safeMarks.add(k);
       hazardMarks.delete(k);
+      score += 10;
       playTone(587, 0.14, 'triangle', 0.07, 740);
       spawnBurst(c * TILE + TILE / 2, r * TILE + TILE / 2, '#7bc49d', 10);
     }
@@ -528,6 +531,7 @@
     } else {
       hazardMarks.add(k);
       safeMarks.delete(k);
+      if (tileAt(c, r) === T.HAZARD) score += 25; // bonus for accurate hazard flagging
       playTone(220, 0.16, 'square', 0.045, 160);
       spawnBurst(c * TILE + TILE / 2, r * TILE + TILE / 2, '#e26d5a', 8);
     }
@@ -635,6 +639,31 @@
       showToast('Ruins shifted! A hazard moved to a new tile.');
     }
 
+    // Expand danger zone to an adjacent safe floor tile as well
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const expandCandidates = [];
+    for (const h of hazards) {
+      for (const [dc, dr] of dirs) {
+        const nc = h.c + dc;
+        const nr = h.r + dr;
+        const nt = tileAt(nc, nr);
+        if (inBounds(nc, nr) && (nt === T.FLOOR || nt === T.PATH || nt === T.MOSS)) {
+          expandCandidates.push({ c: nc, r: nr });
+        }
+      }
+    }
+    if (expandCandidates.length > 0 && hazards.length < 18) {
+      const ex = expandCandidates[Math.floor(Math.random() * expandCandidates.length)];
+      grid[ex.r][ex.c] = T.HAZARD;
+      const ek = keyOf(ex.c, ex.r);
+      revealed.add(ek);
+      if (safeMarks.has(ek)) {
+        safeMarks.delete(ek);
+        hazardMarks.add(ek);
+        showToast('Danger zone expanded over your route! Update your path!');
+      }
+    }
+
     checkRouteConnection();
     updateHUD();
     updateSelectedReadout();
@@ -652,6 +681,7 @@
   function updateHUD() {
     safeCountEl.textContent = String(safeMarks.size);
     hazardCountEl.textContent = String(hazardMarks.size);
+    scoreCountEl.textContent = String(score);
     const dot = routeStatusEl.querySelector('.dot');
     if (routeLinked) {
       dot.classList.add('linked');
@@ -761,9 +791,15 @@
     winTitleEl.textContent = isLast
       ? 'All Ruins Mapped!'
       : `Level ${nextNum} Unlocked!`;
+    // Award speed & accuracy bonus on escape
+    const speedBonus = Math.max(0, Math.ceil(collapseTimeLeft)) * 10;
+    const accuracyBonus = routeLinked ? 150 : 0;
+    score += speedBonus + accuracyBonus;
+    updateHUD();
+
     winSummaryEl.textContent = isLast
-      ? `You escaped all ruins with ${Math.ceil(collapseTimeLeft)}s left on the collapse timer!`
-      : `Escaped ${LEVELS[levelIndex].name} with ${Math.ceil(collapseTimeLeft)}s to spare!`;
+      ? `You escaped all ruins! +${speedBonus} speed & +${accuracyBonus} route bonus (Total: ${score} pts).`
+      : `Escaped ${LEVELS[levelIndex].name} with ${Math.ceil(collapseTimeLeft)}s left! +${speedBonus + accuracyBonus} bonus pts.`;
     document.getElementById('next-btn').textContent = isLast
       ? 'Play Again'
       : `Play Level ${nextNum} →`;
