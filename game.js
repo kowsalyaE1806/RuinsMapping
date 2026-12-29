@@ -155,6 +155,7 @@
   let toastTimer = 0;
   let pulses = [];               // expanding scan rings
   let particles = [];            // dust motes & chalk sparks
+  let fallingZones = [];         // { c, r, timer, period, warningTime, impactTime, impacted }
   let hitFlash = 0;
 
   const player = {
@@ -280,6 +281,7 @@
     levelWon = false;
     pulses = [];
     particles = [];
+    fallingZones = [];
     hitFlash = 0;
 
     for (let r = 0; r < ROWS; r++) {
@@ -287,6 +289,31 @@
         if (grid[r][c] === T.START) startCell = { c, r };
         if (grid[r][c] === T.EXIT) exitCell = { c, r };
       }
+    }
+
+    // Place falling stone hazard zones on select non-critical floor tiles
+    const candidates = [];
+    for (let r = 1; r < ROWS - 1; r++) {
+      for (let c = 2; c < COLS - 2; c++) {
+        const t = grid[r][c];
+        if ((t === T.FLOOR || t === T.PATH) && tileHash(c, r, 19 + idx) > 0.78) {
+          candidates.push({ c, r });
+        }
+      }
+    }
+    const maxZones = Math.min(4 + idx, candidates.length);
+    for (let i = 0; i < maxZones; i++) {
+      const z = candidates[i];
+      const period = 4.6 + (i % 3) * 0.9;
+      fallingZones.push({
+        c: z.c,
+        r: z.r,
+        period,
+        warningTime: 1.8,
+        impactTime: 0.45,
+        timer: (i * 1.35) % period,
+        impacted: false,
+      });
     }
 
     player.x = startCell.c * TILE + TILE / 2;
@@ -998,6 +1025,59 @@
     drawPartialConnections();
     drawConnectedTrail(time);
 
+    // Falling stone hazard warning indicators & stones
+    for (const z of fallingZones) {
+      const cx = z.c * TILE + TILE / 2;
+      const cy = z.r * TILE + TILE / 2;
+      const warnStart = z.period - z.warningTime - z.impactTime;
+      const impactStart = z.period - z.impactTime;
+
+      // Always show a subtle dashed amber zone marker where stones may fall
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (z.timer >= warnStart && z.timer < impactStart) {
+        const p = (z.timer - warnStart) / z.warningTime; // 0 -> 1
+        // Pulsing warning shadow & border
+        ctx.fillStyle = `rgba(245, 158, 11, ${0.14 + p * 0.28})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8 + p * 14, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(239, 68, 68, ${0.55 + Math.sin(time * 18) * 0.35})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 22 - p * 4, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Falling boulder descending from above
+        const dropY = cy - (1 - p) * 90;
+        ctx.fillStyle = '#5f564a';
+        ctx.beginPath();
+        ctx.arc(cx, dropY, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#2d2720';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else if (z.timer >= impactStart) {
+        // Landed stone impact
+        ctx.fillStyle = '#6c6153';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Walls & Broken Pillars
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -1065,6 +1145,33 @@
 
     if (gameStarted && !levelWon) {
       movePlayer(dt);
+    }
+
+    // Update falling stone hazards
+    if (gameStarted && !levelWon) {
+      const pc = Math.floor(player.x / TILE);
+      const pr = Math.floor(player.y / TILE);
+      for (const z of fallingZones) {
+        z.timer += dt;
+        const impactStart = z.period - z.impactTime;
+        if (z.timer >= impactStart && !z.impacted) {
+          z.impacted = true;
+          const cx = z.c * TILE + TILE / 2;
+          const cy = z.r * TILE + TILE / 2;
+          spawnBurst(cx, cy, '#d6c3a5', 14);
+          playTone(110, 0.22, 'triangle', 0.07, 55);
+          if (pc === z.c && pr === z.r) {
+            hitFlash = 0.38;
+            player.x = startCell.c * TILE + TILE / 2;
+            player.y = startCell.r * TILE + TILE / 2;
+            showToast('Hit by a falling stone! Returned to START.');
+          }
+        }
+        if (z.timer >= z.period) {
+          z.timer -= z.period;
+          z.impacted = false;
+        }
+      }
     }
 
     // Update pulses
